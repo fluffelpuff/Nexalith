@@ -1,0 +1,27 @@
+@use fs
+
+/** Uses the existing Nexa filesystem. Provider failures can stop the VM. **/
+export fn StageArtifactFile(string path) (string, error) {
+	error err = RequirePreparedNode();
+	if err != nil {
+		return "", err;
+	}
+	if !fs::Exists(path) {
+		return "", error("artifact: file does not exist");
+	}
+	if !fs::IsFile(path) {
+		return "", error("artifact: regular file required");
+	}
+	int size = fs::FileSize(path);
+	if size <= 0 || size > nodeConfig.maxArtifactBytes {
+		return "", error("artifact: file size outside configured limit");
+	}
+	byte[] content = fs::ReadFileRange(path, 0, size);
+	if len(content) != size {
+		return "", error("artifact: incomplete file read");
+	}
+	if fs::FileSize(path) != size {
+		return "", error("artifact: file size changed during staging");
+	}
+	return StageArtifact(content);
+}

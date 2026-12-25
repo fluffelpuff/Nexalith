@@ -1,0 +1,57 @@
+@use strings
+
+/** A configured address, without any authenticated membership claim. **/
+struct PeerDescriptor {
+	string nodeId;
+	string host;
+	int port;
+}
+
+state map[string, PeerDescriptor] configuredPeers = map[string, PeerDescriptor]{};
+
+export fn RegisterPeer(PeerDescriptor peer) error {
+	error err = RequirePreparedNode();
+	if err != nil {
+		return err;
+	}
+	if strings::Trim(peer.nodeId) == "" || strings::Trim(peer.nodeId) != peer.nodeId {
+		return error("peer.nodeId: nonempty identifier without surrounding whitespace required");
+	}
+	if peer.nodeId == nodeConfig.nodeId {
+		return error("peer.nodeId: local node cannot be registered as a remote peer");
+	}
+	if strings::Trim(peer.host) == "" || strings::Trim(peer.host) != peer.host {
+		return error("peer.host: nonempty address without surrounding whitespace required");
+	}
+	if peer.port < 1 || peer.port > 65535 {
+		return error("peer.port: expected 1 through 65535");
+	}
+	if isSome(configuredPeers[peer.nodeId]) {
+		return error("peer.nodeId: already registered");
+	}
+	if len(configuredPeers) >= nodeConfig.maxPeers {
+		return error("peer: configured address limit reached");
+	}
+	configuredPeers[peer.nodeId] = peer;
+	return nil;
+}
+
+export fn RemovePeer(string nodeId) bool {
+	if !isSome(configuredPeers[nodeId]) {
+		return false;
+	}
+	configuredPeers = remove(configuredPeers, nodeId);
+	return true;
+}
+
+export fn GetPeer(string nodeId) (PeerDescriptor, error) {
+	PeerDescriptor empty;
+	if !isSome(configuredPeers[nodeId]) {
+		return empty, error("peer: unknown address");
+	}
+	return unwrap(configuredPeers[nodeId]), nil;
+}
+
+export fn GetPeers() map[string, PeerDescriptor] {
+	return configuredPeers;
+}

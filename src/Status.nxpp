@@ -1,0 +1,25 @@
+@use json
+
+struct PlatformStatus {
+	string platform;
+	string phase;
+	bool prepared;
+	bool operational;
+	int configuredPeers;
+	int stagedArtifacts;
+	int stagedBytes;
+	string[] pending;
+}
+
+/** These boundaries have no implementation in this foundation. **/
+export fn PendingIntegrations() string[] {
+	return string[]{"nexa.mtls", "linux_api_nsi", "database", "nexa.binary_verification", "nexa.internal_binary_execution", "cluster_rules", "contract_state_rules", "communication_rules", "isolation_rules"};
+}
+
+export fn GetPlatformStatus() PlatformStatus {
+	return PlatformStatus{platform: "Nexalith", phase: "foundation", prepared: nodePrepared, operational: false, configuredPeers: len(configuredPeers), stagedArtifacts: len(artifactCandidates), stagedBytes: catalogBytes, pending: PendingIntegrations()};
+}
+
+export fn GetPlatformStatusJson() (string, error) {
+	return json::Encode(GetPlatformStatus());
+}

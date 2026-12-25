@@ -1,0 +1,10 @@
+@use text
+
+fn Main() {
+	string status, error err = GetPlatformStatusJson();
+	if err != nil {
+		text::PrintLine(errorMessage(err));
+		return;
+	}
+	text::PrintLine(status);
+}

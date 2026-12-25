@@ -1,0 +1,7 @@
+{
+  "nodeId": "node-a",
+  "maxPeers": 128,
+  "maxArtifacts": 64,
+  "maxArtifactBytes": 16777216,
+  "maxCatalogBytes": 67108864
+}

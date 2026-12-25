@@ -1,0 +1,41 @@
+@use json
+@use strings
+
+struct NodeConfig {
+	string nodeId;
+	int maxPeers;
+	int maxArtifacts;
+	int maxArtifactBytes;
+	int maxCatalogBytes;
+}
+
+export fn DefaultNodeConfig(string nodeId) NodeConfig {
+	return NodeConfig{nodeId: nodeId, maxPeers: 128, maxArtifacts: 64, maxArtifactBytes: 16777216, maxCatalogBytes: 67108864};
+}
+
+fn ValidateNodeConfig(NodeConfig config) error {
+	if strings::Trim(config.nodeId) == "" || strings::Trim(config.nodeId) != config.nodeId {
+		return error("config.nodeId: nonempty identifier without surrounding whitespace required");
+	}
+	if config.maxPeers <= 0 {
+		return error("config.maxPeers: positive limit required");
+	}
+	if config.maxArtifacts <= 0 {
+		return error("config.maxArtifacts: positive limit required");
+	}
+	if config.maxArtifactBytes <= 0 {
+		return error("config.maxArtifactBytes: positive limit required");
+	}
+	if config.maxCatalogBytes < config.maxArtifactBytes {
+		return error("config.maxCatalogBytes: must cover at least one maximum size artifact");
+	}
+	return nil;
+}
+
+export fn DecodeNodeConfig(string document) (NodeConfig, error) {
+	NodeConfig config, error err = json::Decode[NodeConfig](document);
+	if err != nil {
+		return config, err;
+	}
+	return config, ValidateNodeConfig(config);
+}

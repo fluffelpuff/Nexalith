@@ -1,0 +1,196 @@
+fn TestConfig() NodeConfig {
+	return NodeConfig{nodeId: "node-a", maxPeers: 2, maxArtifacts: 2, maxArtifactBytes: 8, maxCatalogBytes: 12};
+}
+
+export fn Test_ValidConfiguration() bool {
+	error err = PrepareNode(TestConfig());
+	NodeConfig config, error configError = GetNodeConfig();
+	return err == nil && configError == nil && IsNodePrepared() && config.nodeId == "node-a";
+}
+
+export fn Test_InvalidConfigurationIsNotCommitted() bool {
+	NodeConfig config = TestConfig();
+	config.nodeId = " ";
+	error err = PrepareNode(config);
+	return err != nil && !IsNodePrepared();
+}
+
+export fn Test_ConfigurationCannotChangeUnderLiveCatalogs() bool {
+	error first = PrepareNode(TestConfig());
+	NodeConfig changed = TestConfig();
+	changed.nodeId = "node-b";
+	error second = PrepareNode(changed);
+	NodeConfig stored, error readError = GetNodeConfig();
+	return first == nil && second != nil && readError == nil && stored.nodeId == "node-a";
+}
+
+export fn Test_ConfigurationLimits() bool {
+	NodeConfig config = TestConfig();
+	config.maxPeers = 0;
+	if ValidateNodeConfig(config) == nil {
+		return false;
+	}
+	config = TestConfig();
+	config.maxArtifacts = -1;
+	if ValidateNodeConfig(config) == nil {
+		return false;
+	}
+	config = TestConfig();
+	config.maxArtifactBytes = 0;
+	if ValidateNodeConfig(config) == nil {
+		return false;
+	}
+	config = TestConfig();
+	config.maxCatalogBytes = 7;
+	return ValidateNodeConfig(config) != nil;
+}
+
+export fn Test_JsonConfiguration() bool {
+	error err = PrepareNodeJson("{\"nodeId\":\"node-json\",\"maxPeers\":2,\"maxArtifacts\":2,\"maxArtifactBytes\":8,\"maxCatalogBytes\":12}");
+	NodeConfig config, error readError = GetNodeConfig();
+	return err == nil && readError == nil && config.nodeId == "node-json";
+}
+
+export fn Test_InvalidJsonConfiguration() bool {
+	error malformed = PrepareNodeJson("{");
+	error missing = PrepareNodeJson("{}");
+	return malformed != nil && missing != nil && !IsNodePrepared();
+}
+
+export fn Test_OperationsRequireConfiguration() bool {
+	error peerError = RegisterPeer(PeerDescriptor{nodeId: "node-b", host: "localhost", port: 443});
+	string digest, error artifactError = StageArtifact(byte[]{1});
+	string fileDigest, error fileError = StageArtifactFile("/fixture/sample.nxb");
+	return peerError != nil && artifactError != nil && fileError != nil && ArtifactCount() == 0 && len(GetPeers()) == 0;
+}
+
+export fn Test_PeerRegistrationAndRemoval() bool {
+	error prepared = PrepareNode(TestConfig());
+	error registered = RegisterPeer(PeerDescriptor{nodeId: "node-b", host: "localhost", port: 443});
+	PeerDescriptor peer, error readError = GetPeer("node-b");
+	bool removed = RemovePeer("node-b");
+	bool removedAgain = RemovePeer("node-b");
+	return prepared == nil && registered == nil && readError == nil && peer.port == 443 && removed && !removedAgain && len(GetPeers()) == 0;
+}
+
+export fn Test_PeerValidation() bool {
+	error prepared = PrepareNode(TestConfig());
+	error selfPeer = RegisterPeer(PeerDescriptor{nodeId: "node-a", host: "localhost", port: 443});
+	error noHost = RegisterPeer(PeerDescriptor{nodeId: "node-b", host: "", port: 443});
+	error badPort = RegisterPeer(PeerDescriptor{nodeId: "node-b", host: "localhost", port: 65536});
+	error zeroPort = RegisterPeer(PeerDescriptor{nodeId: "node-b", host: "localhost", port: 0});
+	return prepared == nil && selfPeer != nil && noHost != nil && badPort != nil && zeroPort != nil && len(GetPeers()) == 0;
+}
+
+export fn Test_PeerDuplicatesAndCapacity() bool {
+	error prepared = PrepareNode(TestConfig());
+	error first = RegisterPeer(PeerDescriptor{nodeId: "node-b", host: "localhost", port: 443});
+	error duplicate = RegisterPeer(PeerDescriptor{nodeId: "node-b", host: "other", port: 444});
+	error second = RegisterPeer(PeerDescriptor{nodeId: "node-c", host: "localhost", port: 444});
+	error overflow = RegisterPeer(PeerDescriptor{nodeId: "node-d", host: "localhost", port: 445});
+	PeerDescriptor stored, error readError = GetPeer("node-b");
+	return prepared == nil && first == nil && duplicate != nil && second == nil && overflow != nil && readError == nil && stored.host == "localhost" && len(GetPeers()) == 2;
+}
+
+export fn Test_ReturnedPeersAreCopies() bool {
+	error prepared = PrepareNode(TestConfig());
+	error registered = RegisterPeer(PeerDescriptor{nodeId: "node-b", host: "localhost", port: 443});
+	map[string, PeerDescriptor] peers = GetPeers();
+	peers = remove(peers, "node-b");
+	return prepared == nil && registered == nil && len(peers) == 0 && len(GetPeers()) == 1;
+}
+
+export fn Test_ArtifactDigestAndRoundTrip() bool {
+	error prepared = PrepareNode(TestConfig());
+	string digest, error err = StageArtifact(byte[]{97, 98, 99});
+	ArtifactCandidate candidate, error readError = GetArtifactCandidate(digest);
+	byte expected = 98;
+	return prepared == nil && err == nil && readError == nil && digest == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad" && candidate.size == 3 && candidate.content[1] == expected && ArtifactByteCount() == 3;
+}
+
+export fn Test_ArtifactDeduplicationAtCapacity() bool {
+	NodeConfig config = TestConfig();
+	config.maxArtifacts = 1;
+	error prepared = PrepareNode(config);
+	string first, error firstError = StageArtifact(byte[]{1, 2});
+	string again, error secondError = StageArtifact(byte[]{1, 2});
+	return prepared == nil && firstError == nil && secondError == nil && first == again && ArtifactCount() == 1 && ArtifactByteCount() == 2;
+}
+
+export fn Test_ArtifactSizeLimits() bool {
+	error prepared = PrepareNode(TestConfig());
+	string empty, error emptyError = StageArtifact(byte[]{});
+	string large, error largeError = StageArtifact(byte[]{1, 2, 3, 4, 5, 6, 7, 8, 9});
+	string exact, error exactError = StageArtifact(byte[]{1, 2, 3, 4, 5, 6, 7, 8});
+	return prepared == nil && emptyError != nil && largeError != nil && exactError == nil && ArtifactCount() == 1 && ArtifactByteCount() == 8;
+}
+
+export fn Test_ArtifactCountLimit() bool {
+	error prepared = PrepareNode(TestConfig());
+	string first, error firstError = StageArtifact(byte[]{1});
+	string second, error secondError = StageArtifact(byte[]{2});
+	string third, error thirdError = StageArtifact(byte[]{3});
+	return prepared == nil && firstError == nil && secondError == nil && thirdError != nil && ArtifactCount() == 2 && ArtifactByteCount() == 2;
+}
+
+export fn Test_ArtifactByteLimitAndRemoval() bool {
+	error prepared = PrepareNode(TestConfig());
+	string first, error firstError = StageArtifact(byte[]{1, 2, 3, 4, 5, 6, 7, 8});
+	string second, error secondError = StageArtifact(byte[]{9, 10, 11, 12, 13});
+	bool removed = RemoveArtifactCandidate(first);
+	bool removedAgain = RemoveArtifactCandidate(first);
+	string retried, error retryError = StageArtifact(byte[]{9, 10, 11, 12, 13});
+	return prepared == nil && firstError == nil && secondError != nil && removed && !removedAgain && retryError == nil && ArtifactCount() == 1 && ArtifactByteCount() == 5;
+}
+
+export fn Test_ReturnedArtifactsAreCopies() bool {
+	error prepared = PrepareNode(TestConfig());
+	string digest, error staged = StageArtifact(byte[]{1, 2, 3});
+	ArtifactCandidate copy, error copied = GetArtifactCandidate(digest);
+	copy.size = 999;
+	byte replacement = 9;
+	copy.content[0] = replacement;
+	ArtifactCandidate original, error readError = GetArtifactCandidate(digest);
+	byte expected = 1;
+	return prepared == nil && staged == nil && copied == nil && readError == nil && original.size == 3 && original.content[0] == expected && ArtifactByteCount() == 3;
+}
+
+export fn Test_UnknownArtifactsAndPeers() bool {
+	ArtifactCandidate candidate, error artifactError = GetArtifactCandidate("missing");
+	PeerDescriptor peer, error peerError = GetPeer("missing");
+	return artifactError != nil && peerError != nil && !RemoveArtifactCandidate("missing") && !RemovePeer("missing");
+}
+
+export fn Test_ArtifactFileStaging() bool {
+	error prepared = PrepareNode(TestConfig());
+	string digest, error err = StageArtifactFile("/fixture/sample.nxb");
+	return prepared == nil && err == nil && digest == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad" && ArtifactByteCount() == 3;
+}
+
+export fn Test_ArtifactFileRejections() bool {
+	error prepared = PrepareNode(TestConfig());
+	string missing, error missingError = StageArtifactFile("/fixture/missing.nxb");
+	string directory, error directoryError = StageArtifactFile("/fixture");
+	string empty, error emptyError = StageArtifactFile("/fixture/empty.nxb");
+	string large, error largeError = StageArtifactFile("/fixture/large.nxb");
+	return prepared == nil && missingError != nil && directoryError != nil && emptyError != nil && largeError != nil && ArtifactCount() == 0;
+}
+
+export fn Test_PreparedDoesNotMeanOperational() bool {
+	error prepared = PrepareNode(TestConfig());
+	PlatformStatus status = GetPlatformStatus();
+	return prepared == nil && status.prepared && !status.operational && status.phase == "foundation" && len(status.pending) == 9;
+}
+
+export fn Test_StagedBytesDoNotEnableExecution() bool {
+	error prepared = PrepareNode(TestConfig());
+	string digest, error staged = StageArtifact(byte[]{1, 2, 3});
+	PlatformStatus status = GetPlatformStatus();
+	return prepared == nil && staged == nil && status.stagedArtifacts == 1 && status.stagedBytes == 3 && !status.operational && len(status.pending) == 9;
+}
+
+export fn Test_StatusJsonRoundTrip() bool {
+	string document, error encoded = GetPlatformStatusJson();
+	PlatformStatus status, error decoded = json::Decode[PlatformStatus](document);
+	return encoded == nil && decoded == nil && status.platform == "Nexalith" && !status.prepared && !status.operational && len(status.pending) == 9;
+}

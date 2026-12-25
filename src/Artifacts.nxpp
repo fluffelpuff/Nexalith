@@ -1,0 +1,67 @@
+@use std::crypto::hash
+@use encoding
+
+/** Staging does not verify NXBF, authorize a contract or execute its contents. **/
+struct ArtifactCandidate {
+	string sha256;
+	int size;
+	byte[] content;
+}
+
+state map[string, ArtifactCandidate] artifactCandidates = map[string, ArtifactCandidate]{};
+state int catalogBytes = 0;
+
+export fn StageArtifact(byte[] content) (string, error) {
+	error err = RequirePreparedNode();
+	if err != nil {
+		return "", err;
+	}
+	if len(content) == 0 {
+		return "", error("artifact: empty input");
+	}
+	if len(content) > nodeConfig.maxArtifactBytes {
+		return "", error("artifact: input size limit exceeded");
+	}
+	string digest, error digestError = encoding::HexEncode(hash::Sha256(content));
+	if digestError != nil {
+		return "", digestError;
+	}
+	if isSome(artifactCandidates[digest]) {
+		return digest, nil;
+	}
+	if len(artifactCandidates) >= nodeConfig.maxArtifacts {
+		return "", error("artifact: catalog entry limit reached");
+	}
+	if len(content) > nodeConfig.maxCatalogBytes - catalogBytes {
+		return "", error("artifact: catalog byte limit reached");
+	}
+	artifactCandidates[digest] = ArtifactCandidate{sha256: digest, size: len(content), content: content};
+	catalogBytes = catalogBytes + len(content);
+	return digest, nil;
+}
+
+export fn GetArtifactCandidate(string digest) (ArtifactCandidate, error) {
+	ArtifactCandidate empty;
+	if !isSome(artifactCandidates[digest]) {
+		return empty, error("artifact: unknown candidate");
+	}
+	return unwrap(artifactCandidates[digest]), nil;
+}
+
+export fn RemoveArtifactCandidate(string digest) bool {
+	if !isSome(artifactCandidates[digest]) {
+		return false;
+	}
+	ArtifactCandidate candidate = unwrap(artifactCandidates[digest]);
+	artifactCandidates = remove(artifactCandidates, digest);
+	catalogBytes = catalogBytes - candidate.size;
+	return true;
+}
+
+export fn ArtifactCount() int {
+	return len(artifactCandidates);
+}
+
+export fn ArtifactByteCount() int {
+	return catalogBytes;
+}

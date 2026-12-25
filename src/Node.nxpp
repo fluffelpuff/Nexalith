@@ -1,0 +1,42 @@
+state bool nodePrepared = false;
+state NodeConfig nodeConfig = NodeConfig{nodeId: "", maxPeers: 0, maxArtifacts: 0, maxArtifactBytes: 0, maxCatalogBytes: 0};
+
+/** Local preparation only. Operational readiness is reported separately. **/
+export fn PrepareNode(NodeConfig config) error {
+	if nodePrepared {
+		return error("node: already prepared");
+	}
+	error err = ValidateNodeConfig(config);
+	if err != nil {
+		return err;
+	}
+	nodeConfig = config;
+	nodePrepared = true;
+	return nil;
+}
+
+export fn PrepareNodeJson(string document) error {
+	NodeConfig config, error err = DecodeNodeConfig(document);
+	if err != nil {
+		return err;
+	}
+	return PrepareNode(config);
+}
+
+export fn IsNodePrepared() bool {
+	return nodePrepared;
+}
+
+export fn GetNodeConfig() (NodeConfig, error) {
+	if !nodePrepared {
+		return nodeConfig, error("node: configuration required");
+	}
+	return nodeConfig, nil;
+}
+
+fn RequirePreparedNode() error {
+	if !nodePrepared {
+		return error("node: configuration required");
+	}
+	return nil;
+}
